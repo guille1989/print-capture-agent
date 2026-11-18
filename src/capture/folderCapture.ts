@@ -42,8 +42,10 @@ export type InvoiceVerdict = { kind: "sale" } | { kind: "ignore"; reason: string
 export function classifyInvoiceXml(text: string): InvoiceVerdict {
   const root = /<(?![?!])\s*(?:[\w.-]+:)?([\w.-]+)/.exec(text)?.[1];
   if (!root) return { kind: "incomplete" };
-  if (root !== "Invoice") return { kind: "ignore", reason: `no es una factura (raíz <${root}>)` };
-  if (!/<\/(?:[\w.-]+:)?Invoice\s*>\s*$/.test(text)) return { kind: "incomplete" };
+  if (root !== "Invoice" && root !== "CreditNote") return { kind: "ignore", reason: `no es una factura (raíz <${root}>)` };
+  if (!new RegExp(`</(?:[\\w.-]+:)?${root}\\s*>\\s*$`).test(text)) return { kind: "incomplete" };
+  // Una nota crédito corrige una venta: la nube la guarda en negativo. No lleva InvoiceTypeCode.
+  if (root === "CreditNote") return { kind: "sale" };
 
   const typeCode = /<(?:[\w.-]+:)?InvoiceTypeCode\b[^>]*>\s*(\d+)\s*</.exec(text)?.[1];
   if (!typeCode || !SALE_TYPE_CODES.has(typeCode)) {
@@ -62,11 +64,11 @@ export function stripContactBlocks(text: string): string {
 }
 
 /**
- * Las facturas de venta del ERP se llaman `01001FE<consecutivo><NIT cliente>000`;
- * en la misma carpeta de PDF hay notas crédito (`NE`), documentos soporte (`DC`)
- * y otros que no son una venta y no se suben.
+ * Las facturas de venta del ERP se llaman `01001FE<consecutivo><NIT cliente>000` y
+ * sus notas crédito `01001NE…` (traen su propio vendedor y la factura que corrigen);
+ * documentos soporte (`DC`) y otros que no son una venta no se suben.
  */
-const SALE_PDF_NAME = /^\d{5}FE\d/i;
+const SALE_PDF_NAME = /^\d{5}(?:FE|NE)\d/i;
 
 /**
  * Decide, por el nombre y el final del archivo, si un PDF es una factura de venta

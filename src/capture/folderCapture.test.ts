@@ -19,7 +19,10 @@ test("classifyInvoiceXml: reconoce una venta, ignora compras y notas, y espera a
   assert.equal(classifyInvoiceXml(SALE_XML).kind, "sale");
   assert.equal(classifyInvoiceXml(SALE_XML + "\n").kind, "sale");
   assert.equal(classifyInvoiceXml(SUPPORT_DOC_XML).kind, "ignore");
-  assert.equal(classifyInvoiceXml('<CreditNote xmlns="urn:x"><ID>NC1</ID></CreditNote>').kind, "ignore");
+  // Una nota crédito se sube (la nube la resta de las ventas); a medio escribir, no.
+  assert.equal(classifyInvoiceXml('<CreditNote xmlns="urn:x"><ID>NC1</ID></CreditNote>').kind, "sale");
+  assert.equal(classifyInvoiceXml('<CreditNote xmlns="urn:x"><ID>NC1</ID>').kind, "incomplete");
+  assert.equal(classifyInvoiceXml('<DebitNote xmlns="urn:x"><ID>ND1</ID></DebitNote>').kind, "ignore");
   assert.equal(classifyInvoiceXml(SALE_XML.slice(0, SALE_XML.length - 20)).kind, "incomplete");
   assert.equal(classifyInvoiceXml("").kind, "incomplete");
   assert.equal(classifyInvoiceXml(SALE_XML.replace("<cbc:InvoiceTypeCode>01</cbc:InvoiceTypeCode>", "")).kind, "ignore");
@@ -222,28 +225,29 @@ test("una carpeta que no responde no tira nada abajo y se recupera después", as
   }
 });
 
-test("classifyInvoicePdf: solo las facturas de venta (FE) completas; ignora notas, soporte y archivos a medias", () => {
+test("classifyInvoicePdf: facturas (FE) y notas crédito (NE) completas; ignora soporte y archivos a medias", () => {
   const pdf = buildPdf(invoiceLines());
   assert.equal(classifyInvoicePdf("01001FE0384780089032330000.PDF", pdf).kind, "sale");
-  assert.equal(classifyInvoicePdf("01001NE0018430090027696000.PDF", pdf).kind, "ignore");
+  assert.equal(classifyInvoicePdf("01001NE0018430090027696000.PDF", pdf).kind, "sale");
   assert.equal(classifyInvoicePdf("01001DC0000010031954400000.PDF", pdf).kind, "ignore");
   assert.equal(classifyInvoicePdf("01001FE0384780089032330000.PDF", Buffer.from("no es pdf")).kind, "ignore");
   // Sin el `%%EOF` del final el ERP todavía lo está escribiendo.
   assert.equal(classifyInvoicePdf("01001FE0384780089032330000.PDF", buildPdf(invoiceLines(), { trailer: false })).kind, "incomplete");
 });
 
-test("carpeta de PDF: sube el TEXTO de la factura (no el archivo) y deja afuera las notas", async () => {
+test("carpeta de PDF: sube el TEXTO de la factura y de la nota crédito (no el archivo) y deja afuera el soporte", async () => {
   const t = await setup();
   try {
     const poller = t.make({ kind: "pdf" });
     await poller.pollOnce(); // baseline vacío
     await t.put("01001FE0384780089032330000.PDF", buildPdf(invoiceLines()));
     await t.put("01001NE0018430090027696000.PDF", buildPdf(invoiceLines()));
+    await t.put("01001DC0000010031954400000.PDF", buildPdf(invoiceLines())); // documento soporte: no se sube
     await t.put("01001FE0384780089032330000.xml", SALE_XML); // un XML en la carpeta de PDF no cuenta
     await poller.pollOnce();
     await poller.pollOnce();
 
-    assert.equal(t.captured.length, 1);
+    assert.equal(t.captured.length, 2);
     assert.equal(t.captured[0].port, "Carpeta UNFE");
     assert.ok(t.captured[0].utf8.includes("Vendedor: 1144047585"));
     assert.ok(t.captured[0].utf8.includes("RIOS NOREÑA DANIELA"));
