@@ -44,8 +44,13 @@ export function classifyInvoiceXml(text: string): InvoiceVerdict {
   if (!root) return { kind: "incomplete" };
   if (root !== "Invoice" && root !== "CreditNote") return { kind: "ignore", reason: `no es una factura (raíz <${root}>)` };
   if (!new RegExp(`</(?:[\\w.-]+:)?${root}\\s*>\\s*$`).test(text)) return { kind: "incomplete" };
-  // Una nota crédito corrige una venta: la nube la guarda en negativo. No lleva InvoiceTypeCode.
-  if (root === "CreditNote") return { kind: "sale" };
+  // Una nota crédito corrige una venta: la nube la guarda en negativo. No lleva InvoiceTypeCode,
+  // pero su CreditNoteTypeCode 95 es un ajuste a un documento soporte (una compra): no se sube.
+  if (root === "CreditNote") {
+    const creditCode = /<(?:[\w.-]+:)?CreditNoteTypeCode\b[^>]*>\s*(\d+)\s*</.exec(text)?.[1];
+    if (creditCode === "95") return { kind: "ignore", reason: "ajuste a un documento soporte (compra), no una nota crédito de venta" };
+    return { kind: "sale" };
+  }
 
   const typeCode = /<(?:[\w.-]+:)?InvoiceTypeCode\b[^>]*>\s*(\d+)\s*</.exec(text)?.[1];
   if (!typeCode || !SALE_TYPE_CODES.has(typeCode)) {

@@ -22,6 +22,9 @@ test("classifyInvoiceXml: reconoce una venta, ignora compras y notas, y espera a
   // Una nota crédito se sube (la nube la resta de las ventas); a medio escribir, no.
   assert.equal(classifyInvoiceXml('<CreditNote xmlns="urn:x"><ID>NC1</ID></CreditNote>').kind, "sale");
   assert.equal(classifyInvoiceXml('<CreditNote xmlns="urn:x"><ID>NC1</ID>').kind, "incomplete");
+  // La nota crédito de venta lleva tipo 91; el 95 es un ajuste a un documento soporte (compra): no se sube.
+  assert.equal(classifyInvoiceXml('<CreditNote xmlns:cbc="urn:y"><cbc:CreditNoteTypeCode>91</cbc:CreditNoteTypeCode></CreditNote>').kind, "sale");
+  assert.equal(classifyInvoiceXml('<CreditNote xmlns:cbc="urn:y"><cbc:CreditNoteTypeCode>95</cbc:CreditNoteTypeCode></CreditNote>').kind, "ignore");
   assert.equal(classifyInvoiceXml('<DebitNote xmlns="urn:x"><ID>ND1</ID></DebitNote>').kind, "ignore");
   assert.equal(classifyInvoiceXml(SALE_XML.slice(0, SALE_XML.length - 20)).kind, "incomplete");
   assert.equal(classifyInvoiceXml("").kind, "incomplete");
